@@ -2,10 +2,13 @@
 /** Reference-led dashboard. Titles and availability always use live catalogue data. */
 $firstName = explode(' ', trim($user['name']))[0];
 $bookUrl = fn(array $b) => url('book.php', ['id' => (int)$b['id']]);
-$continueUrl = !empty($resumeBook) ? reading_url($resumeBook,$resumeBook['medium']) : ($featured && private_media_path($featured['pdf'],'pdfs') ? reading_url($featured) : ($featured ? $bookUrl($featured) : url('discover.php', ['view' => 'all'])));
-$fullAudio = $audioBook && private_media_path(media_for((int)$audioBook['id'])['audio_file'] ?? null,'audio');
-$fullChapters = $fullAudio ? chapters_for((int)$audioBook['id'],'audio') : [];
-$collectionUrl = !empty($homeCollection) ? url('collection.php',['id'=>$homeCollection['id']]) : url('discover.php',['view'=>'all']);
+// "Continue": the book in progress, else the featured book's reader, else its page, else the catalogue.
+$continueUrl = !empty($resumeBook)
+    ? reading_url($resumeBook, $resumeBook['medium'])
+    : ($featured && private_media_path($featured['pdf'], 'pdfs') ? reading_url($featured) : ($featured ? $bookUrl($featured) : url('discover.php', ['view' => 'all'])));
+$fullAudio = $audioBook && private_media_path(media_for((int)$audioBook['id'])['audio_file'] ?? null, 'audio');
+$fullChapters = $fullAudio ? chapters_for((int)$audioBook['id'], 'audio') : [];
+$collectionUrl = !empty($homeCollection) ? url('collection.php', ['id' => $homeCollection['id']]) : url('discover.php', ['view' => 'all']);
 $collectionShelf = !empty($homeCollection) ? $collectionBooks : $arrivals;
 $previewChapters = $audioBook ? catalogue_preview_chapters($audioBook) : [];
 ?>

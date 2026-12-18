@@ -115,13 +115,14 @@ function verify_csrf(): void
     }
 }
 /** Runs before sessions/auth: PHP discards every form field when post_max_size is exceeded. */
-function reject_oversized_request():void
+function reject_oversized_request(): void
 {
-    $limit=ini_bytes((string)ini_get('post_max_size'));
-    if($limit>0&&(int)($_SERVER['CONTENT_LENGTH']??0)>$limit){
-        if(wants_json())json_out(['ok'=>false,'error'=>'The upload exceeds this server’s form limit. Choose a smaller file.'],413);
-        http_response_code(413);header('Cache-Control: no-store');
-        exit('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Upload too large | BookTrack</title><body style="font-family:system-ui;background:#f1efe3;color:#201f1a;padding:32px"><main style="max-width:560px;margin:10vh auto"><h1>That upload is too large</h1><p>Choose a file smaller than the server form limit of '.e(ini_get('post_max_size')).', then submit it again.</p><a href="'.e(url('admin/content.php')).'">Back to library content</a></main></body></html>');
+    $limit = ini_bytes((string)ini_get('post_max_size'));
+    if ($limit > 0 && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $limit) {
+        if (wants_json()) json_out(['ok' => false, 'error' => 'The upload exceeds this server’s form limit. Choose a smaller file.'], 413);
+        http_response_code(413);
+        header('Cache-Control: no-store');
+        exit('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Upload too large | BookTrack</title><body style="font-family:system-ui;background:#f1efe3;color:#201f1a;padding:32px"><main style="max-width:560px;margin:10vh auto"><h1>That upload is too large</h1><p>Choose a file smaller than the server form limit of ' . e(ini_get('post_max_size')) . ', then submit it again.</p><a href="' . e(url('admin/content.php')) . '">Back to library content</a></main></body></html>');
     }
 }
 
@@ -452,19 +453,41 @@ function store_pdf(string $field): ?string
     return "uploads/pdfs/$name";
 }
 
+/**
+ * Delete a replaced upload. Only plain files directly inside uploads/covers, uploads/pdfs
+ * or uploads/audio (with a matching extension) are removed; demo "seed-" files and
+ * anything reached through a symlink are left alone.
+ */
 function delete_upload(?string $relPath): void
 {
-    if(!$relPath||!preg_match('~^uploads/(covers|pdfs|audio)/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|pdf|mp3|m4a|ogg|wav)$~D',$relPath,$match)||str_contains(basename($relPath),'seed-'))return;
-    if(!in_array($match[2],['covers'=>['jpg','jpeg','png','webp'],'pdfs'=>['pdf'],'audio'=>['mp3','m4a','ogg','wav']][$match[1]],true))return;
-    $uploads=realpath(APP_ROOT.'/uploads');$directory=APP_ROOT.'/uploads/'.$match[1];$root=realpath($directory);$full=realpath(APP_ROOT.'/'.$relPath);
-    if(!$uploads||dirname($uploads)!==realpath(APP_ROOT)||!$root||dirname($root)!==$uploads||is_link($directory))return;
-    if($root&&$full&&!is_link(APP_ROOT.'/'.$relPath)&&is_file($full)&&str_starts_with(str_replace('\\','/',$full),str_replace('\\','/',$root).'/')&&!@unlink($full))error_log('BookTrack: unable to remove obsolete upload '.basename($relPath));
+    if (!$relPath || !preg_match('~^uploads/(covers|pdfs|audio)/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|pdf|mp3|m4a|ogg|wav)$~D', $relPath, $match) || str_contains(basename($relPath), 'seed-')) return;
+    if (!in_array($match[2], ['covers' => ['jpg', 'jpeg', 'png', 'webp'], 'pdfs' => ['pdf'], 'audio' => ['mp3', 'm4a', 'ogg', 'wav']][$match[1]], true)) return;
+
+    $uploads = realpath(APP_ROOT . '/uploads');
+    $directory = APP_ROOT . '/uploads/' . $match[1];
+    $root = realpath($directory);
+    $full = realpath(APP_ROOT . '/' . $relPath);
+    if (!$uploads || dirname($uploads) !== realpath(APP_ROOT) || !$root || dirname($root) !== $uploads || is_link($directory)) return;
+    if ($root && $full && !is_link(APP_ROOT . '/' . $relPath) && is_file($full)
+        && str_starts_with(str_replace('\\', '/', $full), str_replace('\\', '/', $root) . '/')
+        && !@unlink($full)) {
+        error_log('BookTrack: unable to remove obsolete upload ' . basename($relPath));
+    }
 }
 
+/** Convert a php.ini size such as "8M" to bytes (0 = no limit). */
 function ini_bytes(string $value): int
 {
-    $value=trim($value);if($value===''||$value==='-1')return 0;
-    $number=(float)$value;$suffix=strtolower(substr($value,-1));return (int)min(PHP_INT_MAX,$number*(match($suffix){'g'=>1073741824,'m'=>1048576,'k'=>1024,default=>1}));
+    $value = trim($value);
+    if ($value === '' || $value === '-1') return 0;
+    $number = (float)$value;
+    $suffix = strtolower(substr($value, -1));
+    return (int)min(PHP_INT_MAX, $number * (match ($suffix) {
+        'g' => 1073741824,
+        'm' => 1048576,
+        'k' => 1024,
+        default => 1,
+    }));
 }
 
 function activity_label(string $action): string

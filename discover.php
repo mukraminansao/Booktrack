@@ -45,8 +45,8 @@ $audioBook = null;
 if ($showFeature) {
     $resumeBook = continue_reading((int)$user['id']);
     $chosenHero = (int)library_setting('featured_book');
-    if ($resumeBook) $featured=$resumeBook;
-    elseif ($chosenHero && ($chosen=find_book($chosenHero))) $featured=$chosen;
+    if ($resumeBook) $featured = $resumeBook;
+    elseif ($chosenHero && ($chosen = find_book($chosenHero))) $featured = $chosen;
     $popular = q_all('SELECT ' . book_columns() . ' FROM ' . books_from()
         . ' LEFT JOIN (SELECT book_id, COUNT(*) AS n FROM loans GROUP BY book_id) pop ON pop.book_id = b.id'
         . ' ORDER BY COALESCE(pop.n, 0) DESC, b.created_at DESC, b.id DESC LIMIT 4');
@@ -55,25 +55,30 @@ if ($showFeature) {
     // A catalogue summary can be listened to without pretending we host a full audiobook.
     $audioBook = $popular[0] ?? $featured;
     $audioChoices = q_all('SELECT b.id,b.title,b.author,bm.audio_file FROM books b LEFT JOIN book_media bm ON bm.book_id=b.id ORDER BY b.title,b.id');
-    $chosenAudio=(int)library_setting('featured_audio');
-    $recorded=null;
-    foreach($audioChoices as &$candidate){
-        $candidate['has_audio']=(bool)private_media_path($candidate['audio_file'],'audio');
-        if(!$recorded&&$candidate['has_audio'])$recorded=$candidate;
+    $chosenAudio = (int)library_setting('featured_audio');
+    $recorded = null; // the first title with a real recording
+    foreach ($audioChoices as &$candidate) {
+        $candidate['has_audio'] = (bool)private_media_path($candidate['audio_file'], 'audio');
+        if (!$recorded && $candidate['has_audio']) $recorded = $candidate;
     }
     unset($candidate);
-    if ($chosenAudio && ($chosen=find_book($chosenAudio))) $audioBook=$chosen;
-    elseif ($recorded) $audioBook=find_book((int)$recorded['id']);
-    $remembered=$_COOKIE['bt_listening_'.(int)$user['id']]??'';
-    if(is_string($remembered)&&ctype_digit($remembered)&&($rememberedBook=find_book((int)$remembered)))$audioBook=$rememberedBook;
+    // Listening choice, strongest last: librarian's pick or first recording, the member's
+    // remembered choice (cookie), then a choice made just now with ?listen=.
+    if ($chosenAudio && ($chosen = find_book($chosenAudio))) $audioBook = $chosen;
+    elseif ($recorded) $audioBook = find_book((int)$recorded['id']);
+    $remembered = $_COOKIE['bt_listening_' . (int)$user['id']] ?? '';
+    if (is_string($remembered) && ctype_digit($remembered) && ($rememberedBook = find_book((int)$remembered))) $audioBook = $rememberedBook;
     if (input('listen') !== '') {
-        $selected=find_book(input_int('listen'));
-        if (!$selected) {flash('error','That book is no longer available. Choose another title to listen to.');redirect('discover.php');}
-        $audioBook=$selected;
-        setcookie('bt_listening_'.(int)$user['id'],(string)$selected['id'],['expires'=>time()+2592000,'path'=>base_url(),'secure'=>!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off','samesite'=>'Lax']);
+        $selected = find_book(input_int('listen'));
+        if (!$selected) {
+            flash('error', 'That book is no longer available. Choose another title to listen to.');
+            redirect('discover.php');
+        }
+        $audioBook = $selected;
+        setcookie('bt_listening_' . (int)$user['id'], (string)$selected['id'], ['expires' => time() + 2592000, 'path' => base_url(), 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off', 'samesite' => 'Lax']);
     }
-    $homeCollection=q_one('SELECT * FROM collections WHERE is_active=1 ORDER BY sort_order,id LIMIT 1');
-    $collectionBooks=$homeCollection ? q_all('SELECT '.book_columns().' FROM '.books_from().' JOIN collection_books cb ON cb.book_id=b.id WHERE cb.collection_id=? ORDER BY cb.position,b.title',[(int)$homeCollection['id']]) : [];
+    $homeCollection = q_one('SELECT * FROM collections WHERE is_active=1 ORDER BY sort_order,id LIMIT 1');
+    $collectionBooks = $homeCollection ? q_all('SELECT ' . book_columns() . ' FROM ' . books_from() . ' JOIN collection_books cb ON cb.book_id=b.id WHERE cb.collection_id=? ORDER BY cb.position,b.title', [(int)$homeCollection['id']]) : [];
 }
 
 $title = 'Discover';

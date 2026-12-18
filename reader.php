@@ -1,10 +1,18 @@
 <?php
+/** The in-browser PDF reader (pdf.js), with chapters, bookmarks and a saved place. */
 require __DIR__ . '/includes/bootstrap.php';
-$user=require_login(); $book=find_book(input_int('id'));
-if (!$book || !private_media_path($book['pdf'] ?? null,'pdfs')) { flash('error','This e-book is not available yet.'); redirect($book ? 'book.php' : 'discover.php',$book ? ['id'=>$book['id']] : []); }
-$progress=progress_for((int)$user['id'],(int)$book['id'],'ebook');
-$ebookChapters=chapters_for((int)$book['id'],'ebook');
-$title='Reading ' . $book['title']; $active='discover'; $bodyClass='reader-page';
+$user = require_login();
+$book = find_book(input_int('id'));
+if (!$book || !private_media_path($book['pdf'] ?? null, 'pdfs')) {
+    flash('error', 'This e-book is not available yet.');
+    redirect($book ? 'book.php' : 'discover.php', $book ? ['id' => $book['id']] : []);
+}
+$progress = progress_for((int)$user['id'], (int)$book['id'], 'ebook');
+$ebookChapters = chapters_for((int)$book['id'], 'ebook');
+
+$title = 'Reading ' . $book['title'];
+$active = 'discover';
+$bodyClass = 'reader-page';
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <link rel="stylesheet" href="<?= e(asset('vendor/pdfjs/web/pdf_viewer.css')) ?>">

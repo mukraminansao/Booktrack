@@ -45,23 +45,34 @@ function find_book(int $id): ?array
 }
 
 /** Catalogue changes and circulation share the same writer/transaction boundary. */
-function update_catalogue_book(int $id,array $values,?string $cover,?string $pdf):void
+/**
+ * Save an edited book. $values = [title, author, category, isbn, published_year, copies, description].
+ * Copies can't drop below the copies on loan or kept for a hold.
+ */
+function update_catalogue_book(int $id, array $values, ?string $cover, ?string $pdf): void
 {
-    transaction(function()use($id,$values,$cover,$pdf){
-        $book=q_one('SELECT * FROM books WHERE id=?'.for_update(),[$id]);if(!$book)throw new DomainException('That book no longer exists.');
-        $used=(int)q_val('SELECT COUNT(*) FROM loans WHERE book_id=? AND status IN '.ACTIVE_LOAN,[$id])+(int)q_val("SELECT COUNT(*) FROM holds WHERE book_id=? AND status='ready'",[$id]);
-        if(count($values)!==7||(int)$values[5]<max(1,$used))throw new DomainException('Copies cannot be lower than the number on loan or reserved.');
-        if($pdf!==$book['pdf'])reading_replace_file($id,'ebook');
-        q('UPDATE books SET title=?,author=?,category=?,isbn=?,published_year=?,copies=?,description=?,cover=?,pdf=? WHERE id=?',[...$values,$cover,$pdf,$id]);
-        log_activity('book.updated',$values[0]);
+    transaction(function () use ($id, $values, $cover, $pdf) {
+        $book = q_one('SELECT * FROM books WHERE id=?' . for_update(), [$id]);
+        if (!$book) throw new DomainException('That book no longer exists.');
+        $used = (int)q_val('SELECT COUNT(*) FROM loans WHERE book_id=? AND status IN ' . ACTIVE_LOAN, [$id]) + (int)q_val("SELECT COUNT(*) FROM holds WHERE book_id=? AND status='ready'", [$id]);
+        if (count($values) !== 7 || (int)$values[5] < max(1, $used)) throw new DomainException('Copies cannot be lower than the number on loan or reserved.');
+        if ($pdf !== $book['pdf']) reading_replace_file($id, 'ebook');
+        q('UPDATE books SET title=?,author=?,category=?,isbn=?,published_year=?,copies=?,description=?,cover=?,pdf=? WHERE id=?', [...$values, $cover, $pdf, $id]);
+        log_activity('book.updated', $values[0]);
     });
 }
-function delete_catalogue_book(int $id):?array
+
+/** Delete a book that isn't on loan. Returns the deleted row (for removing its files), or null. */
+function delete_catalogue_book(int $id): ?array
 {
-    return transaction(function()use($id){
-        $book=q_one('SELECT * FROM books WHERE id=?'.for_update(),[$id]);if(!$book)return null;
-        if(q_val('SELECT COUNT(*) FROM loans WHERE book_id=? AND status IN '.ACTIVE_LOAN,[$id]))throw new DomainException('This book cannot be deleted while it is on loan.');
-        $book['audio_file']=media_for($id)['audio_file']??null;q('DELETE FROM books WHERE id=?',[$id]);log_activity('book.deleted',$book['title']);return $book;
+    return transaction(function () use ($id) {
+        $book = q_one('SELECT * FROM books WHERE id=?' . for_update(), [$id]);
+        if (!$book) return null;
+        if (q_val('SELECT COUNT(*) FROM loans WHERE book_id=? AND status IN ' . ACTIVE_LOAN, [$id])) throw new DomainException('This book cannot be deleted while it is on loan.');
+        $book['audio_file'] = media_for($id)['audio_file'] ?? null;
+        q('DELETE FROM books WHERE id=?', [$id]);
+        log_activity('book.deleted', $book['title']);
+        return $book;
     });
 }
 

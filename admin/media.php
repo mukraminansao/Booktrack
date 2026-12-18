@@ -1,32 +1,59 @@
 <?php
-require __DIR__.'/../includes/bootstrap.php';require_role('admin');
-$book=find_book(input_int('id'));if (!$book){flash('error','Choose a book to manage its audio and chapters.');redirect('admin/books.php');}
-$mediaBack=navigation_back('admin/books.php','Back to books');
-$media=media_for((int)$book['id']);$error=null;
-if (is_post()) {
-    verify_csrf();$uploaded=null;$committed=false;
-    try {
-        check_edit_version('media',(int)$book['id']);$narrator=input('narrator');if (mb_strlen($narrator)>160) throw new DomainException('Narrator names can contain at most 160 characters.');
-        $audioRows=validate_chapters((array)($_POST['audio_title'] ?? []),(array)($_POST['audio_position'] ?? []),'audio');
-        $ebookRows=validate_chapters((array)($_POST['ebook_title'] ?? []),(array)($_POST['ebook_position'] ?? []),'ebook');
-        $uploaded=store_audio('audio_file');$path=$uploaded ?? (input('remove_audio')==='1' ? null : ($media['audio_file'] ?? null));
-        if(!$path&&input('remove_audio')==='1')$audioRows=[];
-        $audioTotal=$path&&is_numeric(input('audio_total'))?(float)input('audio_total'):null;
-        $ebookTotal=$book['pdf']&&is_numeric(input('ebook_total'))?(float)input('ebook_total'):null;
-        chapters_within_file($path?$audioRows:[],'audio',$audioTotal);chapters_within_file($ebookRows,'ebook',$ebookTotal);
-        if(!$path&&$audioRows)throw new DomainException('Upload a recording before adding audio chapters.');
-        transaction(function()use($book,$media,$narrator,$path,$audioRows,$ebookRows,$audioTotal,$ebookTotal){
-            if(($media['audio_file']??null)!==$path)reading_replace_file((int)$book['id'],'audio');
-            reading_upsert('book_media',['book_id'=>(int)$book['id']],['audio_file'=>$path,'narrator'=>$narrator ?: null]);
-            if($audioTotal!==null)remember_media_bound((int)$book['id'],'audio',$audioTotal);
-            if($ebookTotal!==null)remember_media_bound((int)$book['id'],'ebook',$ebookTotal);
-            replace_chapters((int)$book['id'],'audio',$audioRows);replace_chapters((int)$book['id'],'ebook',$ebookRows);log_activity('book.media','Audio and chapters for '.$book['title']);});
-        $committed=true;
-        if (($media['audio_file'] ?? null)!==$path) delete_upload($media['audio_file'] ?? null);
-        flash('success','Audio and chapters saved.');redirect('admin/media.php',['id'=>$book['id'],'return_to'=>$mediaBack['href']]);
-    }catch(Throwable $e){if($uploaded&&!$committed)delete_upload($uploaded);$error=$e instanceof DomainException?$e->getMessage():'Audio and chapters could not be saved. Please try again.';if(!$e instanceof DomainException)error_log('BookTrack media: '.$e->getMessage());}
+/** Librarian editor for one book's audiobook recording, narrator and chapter markers. */
+require __DIR__ . '/../includes/bootstrap.php';
+require_role('admin');
+$book = find_book(input_int('id'));
+if (!$book) {
+    flash('error', 'Choose a book to manage its audio and chapters.');
+    redirect('admin/books.php');
 }
-$title='Audio & chapters';$active='content';require __DIR__.'/../includes/partials/header.php';
+$mediaBack = navigation_back('admin/books.php', 'Back to books');
+$media = media_for((int)$book['id']);
+$error = null;
+
+if (is_post()) {
+    verify_csrf();
+    $uploaded = null;   // a recording uploaded by this request
+    $committed = false; // once saved, the new recording must not be deleted
+    try {
+        check_edit_version('media', (int)$book['id']);
+        $narrator = input('narrator');
+        if (mb_strlen($narrator) > 160) throw new DomainException('Narrator names can contain at most 160 characters.');
+        $audioRows = validate_chapters((array)($_POST['audio_title'] ?? []), (array)($_POST['audio_position'] ?? []), 'audio');
+        $ebookRows = validate_chapters((array)($_POST['ebook_title'] ?? []), (array)($_POST['ebook_position'] ?? []), 'ebook');
+        $uploaded = store_audio('audio_file');
+        $path = $uploaded ?? (input('remove_audio') === '1' ? null : ($media['audio_file'] ?? null));
+        if (!$path && input('remove_audio') === '1') $audioRows = [];
+        // File lengths measured by the editor in the browser, used to keep markers inside the file.
+        $audioTotal = $path && is_numeric(input('audio_total')) ? (float)input('audio_total') : null;
+        $ebookTotal = $book['pdf'] && is_numeric(input('ebook_total')) ? (float)input('ebook_total') : null;
+        chapters_within_file($path ? $audioRows : [], 'audio', $audioTotal);
+        chapters_within_file($ebookRows, 'ebook', $ebookTotal);
+        if (!$path && $audioRows) throw new DomainException('Upload a recording before adding audio chapters.');
+
+        transaction(function () use ($book, $media, $narrator, $path, $audioRows, $ebookRows, $audioTotal, $ebookTotal) {
+            if (($media['audio_file'] ?? null) !== $path) reading_replace_file((int)$book['id'], 'audio');
+            reading_upsert('book_media', ['book_id' => (int)$book['id']], ['audio_file' => $path, 'narrator' => $narrator ?: null]);
+            if ($audioTotal !== null) remember_media_bound((int)$book['id'], 'audio', $audioTotal);
+            if ($ebookTotal !== null) remember_media_bound((int)$book['id'], 'ebook', $ebookTotal);
+            replace_chapters((int)$book['id'], 'audio', $audioRows);
+            replace_chapters((int)$book['id'], 'ebook', $ebookRows);
+            log_activity('book.media', 'Audio and chapters for ' . $book['title']);
+        });
+        $committed = true;
+        if (($media['audio_file'] ?? null) !== $path) delete_upload($media['audio_file'] ?? null);
+        flash('success', 'Audio and chapters saved.');
+        redirect('admin/media.php', ['id' => $book['id'], 'return_to' => $mediaBack['href']]);
+    } catch (Throwable $e) {
+        if ($uploaded && !$committed) delete_upload($uploaded);
+        $error = $e instanceof DomainException ? $e->getMessage() : 'Audio and chapters could not be saved. Please try again.';
+        if (!$e instanceof DomainException) error_log('BookTrack media: ' . $e->getMessage());
+    }
+}
+
+$title = 'Audio & chapters';
+$active = 'content';
+require __DIR__ . '/../includes/partials/header.php';
 ?>
 <?= navigation_back_html('admin/books.php','Back to books') ?>
 <header class="page-head"><div class="page-head__title"><h1>Audio & chapters</h1><p><?= e($book['title']) ?> · <?= e($book['author']) ?></p></div><a class="btn btn--outline" href="<?= e(url('book.php',['id'=>$book['id']])) ?>">View book</a></header>

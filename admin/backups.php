@@ -1,35 +1,105 @@
 <?php
-require __DIR__.'/../includes/bootstrap.php';require_once __DIR__.'/../includes/backups.php';$user=require_role('admin');$error=null;$review=null;
-if(demo_mode()){flash('error','Backup downloads and restore are disabled on the public demo.');redirect('admin/index.php');}
-header('Cache-Control: no-store');backup_cleanup_reviews();
-if(!empty($_SESSION['restore_pending'])&&($_SESSION['restore_expires']??0)<time()){backup_discard_review($_SESSION['restore_pending']);unset($_SESSION['restore_pending'],$_SESSION['restore_expires']);}
-if(input('download')!==''){
- $name=input('download');if(!preg_match('/^backup-\d{8}-\d{6}-[a-f0-9]{12}\.tar$/D',$name)||!is_file($file=backup_directory().'/'.$name)){http_response_code(404);exit('Backup not found.');}
- header('Content-Type: application/x-tar');header('Content-Disposition: attachment; filename="'.$name.'"');header('Content-Length: '.filesize($file));header('Cache-Control: no-store');session_write_close();readfile($file);exit;
+/**
+ * Librarian backups: create and download backups, and restore one in two steps
+ * (upload for review, then confirm with RESTORE and the librarian's password).
+ */
+require __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/backups.php';
+$user = require_role('admin');
+$error = null;
+$review = null; // validation summary of the uploaded backup waiting for confirmation
+
+if (demo_mode()) {
+    flash('error', 'Backup downloads and restore are disabled on the public demo.');
+    redirect('admin/index.php');
 }
-if(is_post()){
- verify_csrf();try{
-  if(input('action')==='create'){$file=backup_create();log_activity('backup.created',basename($file));flash('success','Backup created. Download it from the list below.');redirect('admin/backups.php');}
-  if(input('action')==='review'){
-   $f=$_FILES['backup_file']??null;if(!$f||$f['error']!==UPLOAD_ERR_OK)throw new DomainException('Choose a TAR backup within your server upload limit.');
-   $path=backup_directory().'/pending-'.bin2hex(random_bytes(16)).'.tar';if(!move_uploaded_file($f['tmp_name'],$path))throw new RuntimeException('Could not store the backup for review.');
-   try{$review=backup_validate($path);}catch(Throwable $e){unlink($path);throw $e;}
-   backup_discard_review($_SESSION['restore_pending']??'');
-   $_SESSION['restore_pending']=basename($path);$_SESSION['restore_expires']=time()+1800;
-  }elseif(input('action')==='cancel_review'){
-   backup_discard_review($_SESSION['restore_pending']??'');unset($_SESSION['restore_pending'],$_SESSION['restore_expires']);flash('success','Restore review cancelled. Your library has not been changed.');redirect('admin/backups.php');
-  }elseif(input('action')==='restore'){
-   if(input('confirmation')!=='RESTORE')throw new DomainException('Type RESTORE to confirm the replacement.');
-   $ip=(string)($_SERVER['REMOTE_ADDR']??'unknown');if(login_locked_for($user['username'],$ip))throw new DomainException('Too many attempts. Wait a few minutes and try again.');
-   if(!password_verify((string)($_POST['password']??''),(string)q_val('SELECT password_hash FROM users WHERE id=?',[$user['id']]))){login_attempts_sql('INSERT INTO login_attempts (username,ip,attempted_at) VALUES (?,?,?)',[$user['username'],$ip,time()]);throw new DomainException('The librarian password was not correct.');}
-   $pending=$_SESSION['restore_pending']??'';
-   if(!preg_match('/^pending-[a-f0-9]{32}\.tar$/D',$pending)||($_SESSION['restore_expires']??0)<time())throw new DomainException('This restore review has expired. Upload the backup again.');
-   $path=backup_directory().'/'.$pending;backup_restore($path);unlink($path);logout();redirect('login.php',['restored'=>'1']);
-  }
- }catch(Throwable $e){$error=$e instanceof DomainException?$e->getMessage():'The backup operation could not finish. Existing saved backups are retained. Check the server log for recovery details.';if(!$e instanceof DomainException)error_log('BookTrack backup: '.$e->getMessage());}
+header('Cache-Control: no-store');
+backup_cleanup_reviews();
+if (!empty($_SESSION['restore_pending']) && ($_SESSION['restore_expires'] ?? 0) < time()) {
+    backup_discard_review($_SESSION['restore_pending']);
+    unset($_SESSION['restore_pending'], $_SESSION['restore_expires']);
 }
-if(!$review&&!empty($_SESSION['restore_pending'])&&($_SESSION['restore_expires']??0)>=time()){try{$review=backup_validate(backup_directory().'/'.$_SESSION['restore_pending']);}catch(Throwable $e){unset($_SESSION['restore_pending']);}}
-$backups=glob(backup_directory().'/backup-*.tar')?:[];rsort($backups);$title='Backups';$active='backups';require __DIR__.'/../includes/partials/header.php';
+
+if (input('download') !== '') {
+    $name = input('download');
+    if (!preg_match('/^backup-\d{8}-\d{6}-[a-f0-9]{12}\.tar$/D', $name) || !is_file($file = backup_directory() . '/' . $name)) {
+        http_response_code(404);
+        exit('Backup not found.');
+    }
+    header('Content-Type: application/x-tar');
+    header('Content-Disposition: attachment; filename="' . $name . '"');
+    header('Content-Length: ' . filesize($file));
+    header('Cache-Control: no-store');
+    session_write_close();
+    readfile($file);
+    exit;
+}
+
+if (is_post()) {
+    verify_csrf();
+    try {
+        if (input('action') === 'create') {
+            $file = backup_create();
+            log_activity('backup.created', basename($file));
+            flash('success', 'Backup created. Download it from the list below.');
+            redirect('admin/backups.php');
+        }
+        if (input('action') === 'review') {
+            $f = $_FILES['backup_file'] ?? null;
+            if (!$f || $f['error'] !== UPLOAD_ERR_OK) throw new DomainException('Choose a TAR backup within your server upload limit.');
+            $path = backup_directory() . '/pending-' . bin2hex(random_bytes(16)) . '.tar';
+            if (!move_uploaded_file($f['tmp_name'], $path)) throw new RuntimeException('Could not store the backup for review.');
+            try {
+                $review = backup_validate($path);
+            } catch (Throwable $e) {
+                unlink($path);
+                throw $e;
+            }
+            backup_discard_review($_SESSION['restore_pending'] ?? '');
+            $_SESSION['restore_pending'] = basename($path);
+            $_SESSION['restore_expires'] = time() + 1800;
+        } elseif (input('action') === 'cancel_review') {
+            backup_discard_review($_SESSION['restore_pending'] ?? '');
+            unset($_SESSION['restore_pending'], $_SESSION['restore_expires']);
+            flash('success', 'Restore review cancelled. Your library has not been changed.');
+            redirect('admin/backups.php');
+        } elseif (input('action') === 'restore') {
+            if (input('confirmation') !== 'RESTORE') throw new DomainException('Type RESTORE to confirm the replacement.');
+            // The password check shares the sign-in rate limit.
+            $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+            if (login_locked_for($user['username'], $ip)) throw new DomainException('Too many attempts. Wait a few minutes and try again.');
+            if (!password_verify((string)($_POST['password'] ?? ''), (string)q_val('SELECT password_hash FROM users WHERE id=?', [$user['id']]))) {
+                login_attempts_sql('INSERT INTO login_attempts (username,ip,attempted_at) VALUES (?,?,?)', [$user['username'], $ip, time()]);
+                throw new DomainException('The librarian password was not correct.');
+            }
+            $pending = $_SESSION['restore_pending'] ?? '';
+            if (!preg_match('/^pending-[a-f0-9]{32}\.tar$/D', $pending) || ($_SESSION['restore_expires'] ?? 0) < time()) throw new DomainException('This restore review has expired. Upload the backup again.');
+            $path = backup_directory() . '/' . $pending;
+            backup_restore($path);
+            unlink($path);
+            logout();
+            redirect('login.php', ['restored' => '1']);
+        }
+    } catch (Throwable $e) {
+        $error = $e instanceof DomainException ? $e->getMessage() : 'The backup operation could not finish. Existing saved backups are retained. Check the server log for recovery details.';
+        if (!$e instanceof DomainException) error_log('BookTrack backup: ' . $e->getMessage());
+    }
+}
+
+// Still reviewing an upload from an earlier request: show its summary again.
+if (!$review && !empty($_SESSION['restore_pending']) && ($_SESSION['restore_expires'] ?? 0) >= time()) {
+    try {
+        $review = backup_validate(backup_directory() . '/' . $_SESSION['restore_pending']);
+    } catch (Throwable $e) {
+        unset($_SESSION['restore_pending']);
+    }
+}
+$backups = glob(backup_directory() . '/backup-*.tar') ?: [];
+rsort($backups);
+
+$title = 'Backups';
+$active = 'backups';
+require __DIR__ . '/../includes/partials/header.php';
 ?>
 <header class="page-head"><div class="page-head__title"><h1>Backups & recovery</h1><p>Keep a portable copy of your library database and original book files.</p></div><a class="btn btn--outline" href="<?= e(url('admin/content.php')) ?>">Content & audio</a></header>
 <?php if($error): ?><div class="alert alert--error" role="alert"><?= e($error) ?></div><?php endif; ?>

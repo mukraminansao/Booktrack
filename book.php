@@ -1,9 +1,10 @@
 <?php
+/** One book: details, availability, borrowing/holds, reading and listening, and reviews. */
 require __DIR__ . '/includes/bootstrap.php';
 $user = require_login();
 $uid = (int)$user['id'];
 $isMember = $user['role'] === 'member';
-$bookBack=navigation_back($isMember?'discover.php?view=all':'admin/books.php',$isMember?'Back to catalogue':'Back to books');
+$bookBack = navigation_back($isMember ? 'discover.php?view=all' : 'admin/books.php', $isMember ? 'Back to catalogue' : 'Back to books');
 
 $book = find_book(input_int('id'));
 if (!$book) {

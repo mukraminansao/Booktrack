@@ -7,14 +7,15 @@ $user = current_user();
 $active = $active ?? '';
 $isAdmin = $user && $user['role'] === 'admin';
 $isMemberSurface = $user && !$isAdmin;
-if ($isAdmin) $bodyClass=trim(($bodyClass ?? '').' admin-surface');
+if ($isAdmin) $bodyClass = trim(($bodyClass ?? '') . ' admin-surface');
 $isHome = ($bodyClass ?? '') === 'reading-home';
 $isPublicLanding = !$user && ($bodyClass ?? '') === 'landing-page';
 $pageDescription = $isPublicLanding
     ? 'BookTrack helps small libraries manage books, borrowing, holds and reminders. Browse the catalogue, check availability and keep track of your loans.'
     : 'Manage your library account, discover books, check availability and track your loans with BookTrack.';
 if ($isMemberSurface && !$isHome) $bodyClass = trim(($bodyClass ?? '') . ' reading-home member-page');
-$railActive = $isMemberSurface ? member_navigation_section($isHome,$active,input('return_to',$_SERVER['HTTP_REFERER']??'')) : $active;
+// Detail pages highlight the section the member came from (see includes/navigation.php).
+$railActive = $isMemberSurface ? member_navigation_section($isHome, $active, input('return_to', $_SERVER['HTTP_REFERER'] ?? '')) : $active;
 
 if ($user && !$isAdmin) {
     $navCounts = [
